@@ -56,6 +56,7 @@ Sample-Router:
       - route
       - ipv6_route
       - installed_packages
+      - package_update
       - interface_monitor
       - capsman
       - identity

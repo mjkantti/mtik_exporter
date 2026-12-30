@@ -45,7 +45,7 @@ system:
   # How often collectors running on the exporter host (not on the router) are polled, e.g. the update check
   system_polling_interval: 3600
 ```
-With `check_for_updates` enabled, the exporter reads MikroTik's update feed for each listed channel and exports `mtik_exporter_routeros_latest_version_info` (labels `channel`, `latest_version`) and `mtik_exporter_routeros_latest_version_built`. Each router's own version is the `version` label of `mtik_exporter_system_resource_info`, from the `system_resource` collector. If the update feed cannot be read, the channel's series are left out until the next successful check.
+With `check_for_updates` enabled, the exporter reads MikroTik's update feed for each listed channel and exports `mtik_exporter_routeros_latest_version_info` (labels `channel`, `latest_version`) and `mtik_exporter_routeros_latest_version_built`. Each router's own version is the `version` label of `mtik_exporter_system_resource_info`, from the `system_resource` collector. If the update feed cannot be read, the channel's series are left out until the next successful check. The `package_update` collector exports each router's update channel, join on `channel` to compare the router with the latest version of its own channel.
 
 ##### Router(s)
 ```
@@ -91,6 +91,7 @@ Sample-Router:
     - route
     - ipv6_route
     - installed_packages
+    - package_update
     - interface_monitor
     - capsman
     - identity
@@ -154,6 +155,8 @@ Any collector key can be listed under either `collectors` (polled every `polling
 `ipv6_route` - IPv6 Routes
 
 `installed_packages` - Installed Packages and versions
+
+`package_update` - Update channel and installed RouterOS version (`mtik_exporter_package_update_info`, labels `channel`, `installed_version`), only reads the settings, does not make the router check for updates
 
 `capsman` - CapsMan
 

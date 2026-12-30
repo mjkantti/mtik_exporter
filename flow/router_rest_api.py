@@ -18,8 +18,8 @@ import json
 import logging
 import time
 
-# Mikrotik returns everything with latin1 encoding
-mtik_encoding = 'latin1'
+# REST API responses are decoded as UTF-8
+mtik_encoding = 'utf-8'
 
 class RetryTimerSkip(Exception):
     ''' Request skipped because the router is backing off after a previous error, not an error by itself
@@ -61,7 +61,9 @@ class RouterRestAPI:
             resp.raise_for_status()
             logging.debug("Done %s %s, took: %.3fs", method, url, resp.elapsed.total_seconds())
 
-            c = resp.content.decode(mtik_encoding)
+            # A leftover legacy (latin1) string must not fail the whole response,
+            # which would also put the router into the 20 s backoff below
+            c = resp.content.decode(mtik_encoding, errors='replace')
             return json.loads(c, strict = False)
         except requests.exceptions.HTTPError as http_error:
             # Auth failures will not fix themselves, back off to avoid flooding the router log with failed logins

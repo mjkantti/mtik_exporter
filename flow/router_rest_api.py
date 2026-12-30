@@ -73,6 +73,10 @@ class RouterRestAPI:
                               self.router_name, http_error.response.status_code)
                 self.retry_timer = time.time() + 60
             raise
+        except json.JSONDecodeError:
+            # Malformed response from one endpoint only affects the collector using it, no retry timer
+            logging.warning('%s: Invalid JSON from %s %s', self.router_name, method, url)
+            raise
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
             # Connection error or timeout, set retry timer to 30s
             self.retry_timer = time.time() + 30

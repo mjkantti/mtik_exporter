@@ -8,6 +8,7 @@ Fork (at places a rewrite) of https://github.com/akpw/mktxp
 - Uses REST Api to fetch metrics from the router
 - Added various metric  endpoints (Wireguard etc.), removed some (Connections)
 - Fetching metrics and scraping are done asyncronously (scrape does not trigger metric fetching)
+- Each router is polled on its own thread, so a slow or unreachable router does not delay the others
 
 #### Configuration
 ##### Router Side Configuration
@@ -24,6 +25,8 @@ To Create
 /user/group add name=metric_collecting policy=api,read,rest-api
 /user/add name=collector group=metric_collecting password={password}
 ```
+
+Text from the router (comments, names) is decoded as UTF-8. Text entered with WinBox 3 is stored in the Windows code page of the PC it was entered on, its non-ASCII characters show up as `�` in the metrics. Re-enter such text, e.g. with WinBox 4, to store it as UTF-8.
 
 ##### System
 ```
@@ -42,7 +45,7 @@ system:
   # How often collectors running on the exporter host (not on the router) are polled, e.g. the update check
   system_polling_interval: 3600
 ```
-With `check_for_updates` enabled, the exporter reads MikroTik's update feed for each listed channel and exports `mtik_exporter_routeros_latest_version_info` (labels `channel`, `latest_version`) and `mtik_exporter_routeros_latest_version_built`. Each router's own version is the `version` label of `mtik_exporter_system_resource_info`, from the `system_resource` collector.
+With `check_for_updates` enabled, the exporter reads MikroTik's update feed for each listed channel and exports `mtik_exporter_routeros_latest_version_info` (labels `channel`, `latest_version`) and `mtik_exporter_routeros_latest_version_built`. Each router's own version is the `version` label of `mtik_exporter_system_resource_info`, from the `system_resource` collector. If the update feed cannot be read, the channel's series are left out until the next successful check.
 
 ##### Router(s)
 ```
@@ -99,6 +102,8 @@ Sample-Router:
 
 ##### Collectors
 Metrics are collected in two intervals, (which can be same), polling_interval and slow_polling_interval, default values for these are 10 seconds and 60 seconds.
+
+Each router is polled on its own thread, routers are polled in parallel. The collectors of one router run one at a time, so a slow collector delays only the other collectors of the same router. If a load takes longer than the interval, the missed runs are skipped.
 
 Any collector key can be listed under either `collectors` (polled every `polling_interval`) or `slow_collectors` (polled every `slow_polling_interval`). The split in the sample configuration is only a suggestion, put rarely changing data in the slow group.
 ##### Collector Keys
@@ -174,7 +179,7 @@ Any collector key can be listed under either `collectors` (polled every `polling
 
 `zerotier_controller` - ZeroTier Controller Members
 
-`bridge_hosts` - MAC Table. **WARNING:** this can be very slow (takes up to 5 seconds on some devices), not recommended if it takes that long. All routers and collectors are loaded one at a time, so while this loads every other collector waits and their data is delayed.
+`bridge_hosts` - MAC Table. **WARNING:** this can be very slow (takes up to 5 seconds on some devices), not recommended if it takes that long. The collectors of a router are loaded one at a time, so while this loads the other collectors of the same router wait and their data is delayed (other routers are not affected).
 
 #### Installation
 - from Docker Registry

@@ -15,6 +15,7 @@
 import logging
 import os
 import re
+import threading
 
 from datetime import datetime, timedelta, timezone
 from ipaddress import ip_address
@@ -49,6 +50,8 @@ RATE_SI_EXPONENTS = {
 if os.environ.get('MAC_VENDORS_CACHE'):
     BaseMacLookup.cache_path = os.environ['MAC_VENDORS_CACHE']
 mac_lookup = MacLookup()
+# MacLookup runs every lookup on one asyncio loop, which cannot run in several router threads at once
+mac_lookup_lock = threading.Lock()
 
 def get_available_updates(channel: str) -> tuple[str, str] | None:
     """Fetch the newest RouterOS version and its build timestamp for an update channel.
@@ -108,7 +111,8 @@ def get_mac_vendor(mac: str) -> str:
         return ''
 
     try:
-        return mac_lookup.lookup(mac)
+        with mac_lookup_lock:
+            return mac_lookup.lookup(mac)
     except VendorNotFoundError:
         return ''
     except Exception as exc:

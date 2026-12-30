@@ -26,6 +26,7 @@ from cli.options import OptionsParser
 
 import logging
 import sys
+import threading
 
 class ExportProcessor:
     ''' Base Export Processing
@@ -36,16 +37,25 @@ class ExportProcessor:
 
         self.option_parser = OptionsParser()
         self.registries = []
+        # System collectors run on the main thread
         self.s = scheduler(time, sleep)
+        # Each router polls on its own scheduler and thread, so a slow router does not delay the others.
+        # A router's collectors still run one after another, as they share its REST session and retry timer
+        self.router_schedulers: list[tuple[scheduler, threading.Thread]] = []
 
         self.server = None
         self.thr = None
 
     def exit_gracefully(self, signal, _):
         logging.warning(f"Caught signal {signal}, stopping")
-        for j in self.s.queue:
-            logging.warning(f'Cancelling scheduler job')
-            self.s.cancel(j)
+        for s in [self.s] + [rs for rs, _ in self.router_schedulers]:
+            for j in s.queue:
+                logging.warning(f'Cancelling scheduler job')
+                try:
+                    s.cancel(j)
+                except ValueError:
+                    # The job started running in its thread meanwhile
+                    pass
 
         logging.info(f'Shut Down HTTP server')
         if self.server:
@@ -79,13 +89,17 @@ class ExportProcessor:
             registry = CollectorRegistry(router)
             self.registries.append(registry)
 
+            rs = scheduler(time, sleep)
+
             interval = registry.router_entry.config_entry.polling_interval
-            self.s.enterabs(start_time + interval, 1, self.run_collectors, argument=(router, registry.fast_collectors, interval, start_time, 1))
-            #self.run_collectors(router, registry.fast_collectors, interval, start_time, 1)
+            rs.enterabs(start_time + interval, 1, self.run_collectors, argument=(rs, router, registry.fast_collectors, interval, start_time, 1))
 
             slow_interval = registry.router_entry.config_entry.slow_polling_interval
-            self.s.enterabs(start_time + interval, 2, self.run_collectors, argument=(router, registry.slow_collectors, slow_interval, start_time, 2))
-            #self.run_collectors(router, registry.slow_collectors, slow_interval, start_time, 2)
+            rs.enterabs(start_time + interval, 2, self.run_collectors, argument=(rs, router, registry.slow_collectors, slow_interval, start_time, 2))
+
+            # Daemon thread, sys.exit in the signal handler ends it
+            t = threading.Thread(target=rs.run, name=f'poll-{router_name}', daemon=True)
+            self.router_schedulers.append((rs, t))
 
             for c in registry.fast_collectors:
                 logging.info('%s: Adding Fast Collector %s', router.router_name, c.name)
@@ -101,22 +115,26 @@ class ExportProcessor:
             REGISTRY.register(c)
 
         # First system run shortly after startup so it does not block the HTTP server, after that on the system polling interval
-        self.s.enterabs(time() + 5, 3, self.run_collectors, argument=(None, system_collector_registry.system_collectors, interval, start_time, 3))
+        self.s.enterabs(time() + 5, 3, self.run_collectors, argument=(self.s, None, system_collector_registry.system_collectors, interval, start_time, 3))
 
         logging.info('Running HTTP metrics server on address %s port %i', system_config.export_address, system_config.export_port)
 
         self.server, self.thr = start_http_server(port=system_config.export_port, addr=system_config.export_address)
 
+        for _, t in self.router_schedulers:
+            t.start()
+
         self.s.run()
 
         logging.info(f'Shut Down Done')
 
-    def run_collectors(self, router_entry, collectors, interval, start_time, priority):
+    def run_collectors(self, s, router_entry, collectors, interval, start_time, priority):
         next_run = start_time + interval
         while next_run < time():
             next_run += interval
 
-        self.s.enterabs(next_run, priority, self.run_collectors, argument=(router_entry, collectors, interval, next_run, priority))
+        # Reschedule on the scheduler this run came from, which keeps the router on its own thread
+        s.enterabs(next_run, priority, self.run_collectors, argument=(s, router_entry, collectors, interval, next_run, priority))
 
         logging.debug('Starting data load, polling interval set to: %i', interval)
         logged_skip = False

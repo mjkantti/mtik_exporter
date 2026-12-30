@@ -31,12 +31,16 @@ class LatestVersionCollector(LoadingCollector):
     def load_data(self, _):
         recs = []
         for c in self.channels:
-            latest_version_rec = {}
-            latest_version_rec['channel'] = c
+            update = get_available_updates(c)
+            # No data for this channel this round: leave its series out instead of exporting a placeholder
+            if update is None:
+                continue
 
-            newest, built = get_available_updates(c)
-            latest_version_rec['latest_version'] = newest
-            latest_version_rec['latest_built'] = built
-            recs.append(latest_version_rec)
+            newest, built = update
+            recs.append({
+                'channel': c,
+                'latest_version': newest,
+                'latest_built': built,
+            })
 
         self.metric_store.set_metrics(recs)

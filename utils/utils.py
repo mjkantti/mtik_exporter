@@ -50,10 +50,9 @@ if os.environ.get('MAC_VENDORS_CACHE'):
     BaseMacLookup.cache_path = os.environ['MAC_VENDORS_CACHE']
 mac_lookup = MacLookup()
 
-def get_available_updates(channel: str) -> tuple[str, str]:
-    """Check the RSS feed for available updates for a given update channel.
-    This method fetches the RSS feed and returns all version from the parsed XML.
-    Version numbers are parsed into version.Version instances (part of setuptools)."""
+def get_available_updates(channel: str) -> tuple[str, str] | None:
+    """Fetch the newest RouterOS version and its build timestamp for an update channel.
+    Returns None if the check fails, so no made-up version is exported."""
     url = f'{UPDATE_BASE_URL}.{channel}'
 
     logging.info(f'Fetching available ROS releases from {url}')
@@ -64,8 +63,8 @@ def get_available_updates(channel: str) -> tuple[str, str]:
             latest_version, build_ts = contents.split()
             return latest_version, build_ts
     except Exception as exc:
-        logging.warning(f'Error fetching latest RouterOS Version info: {exc}')
-        return 'N/A', ''
+        logging.warning(f'Error fetching latest RouterOS Version info for channel {channel}: {exc}')
+        return None
 
 def parse_timedelta(time: str) -> float | None:
     if not time:
